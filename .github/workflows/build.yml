@@ -1,0 +1,94 @@
+name: 📦 Build zvukdown with PyInstaller
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'zvukdown.py'
+      - 'requirements.txt'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact_name: zvukdown-linux-x86_64
+            exe_name: zvukdown
+          - os: windows-latest
+            artifact_name: zvukdown-windows-x86_64
+            exe_name: zvukdown.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 📦 Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: 🔨 Build with PyInstaller
+        run: |
+          pyinstaller --onefile --name zvukdown zvukdown.py
+
+      - name: 📤 Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.exe_name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-22.04
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+
+    steps:
+      - name: 📥 Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zvukdown-linux-x86_64
+          path: ./artifacts/linux
+
+      - name: 📥 Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zvukdown-windows-x86_64
+          path: ./artifacts/windows
+
+      - name: 🔖 Get short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: 🚀 Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ steps.sha.outputs.short }}
+          name: "zvukdown build ${{ steps.sha.outputs.short }}"
+          body: |
+            Автоматическая сборка из коммита `${{ github.sha }}`.
+
+            | Файл | Платформа |
+            |---|---|
+            | `zvukdown` | Linux x86_64 |
+            | `zvukdown.exe` | Windows x86_64 |
+
+            > Требуется файл `cookies.txt` рядом с исполняемым файлом.
+          files: |
+            ./artifacts/linux/zvukdown
+            ./artifacts/windows/zvukdown.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
